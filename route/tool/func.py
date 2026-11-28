@@ -8,6 +8,7 @@ import json
 import datetime
 import ipaddress
 import subprocess
+import hmac
 
 import email.mime.text
 import email.utils
@@ -1117,13 +1118,41 @@ def ip_warning(conn):
     return text_data
     
 # Func-login    
+def get_login_user_id(conn, user_name):
+    if not user_name:
+        return None
+
+    curs = conn.cursor()
+    curs.execute(db_change("select id from user_set where name = 'user_name' and data = ?"), [user_name])
+    row = curs.fetchone()
+    if row:
+        return row[0]
+
+    # Older owner accounts have only the original internal ID, without a profile.
+    curs.execute(db_change("""
+        select id from user_set where id = ? and name = 'pw'
+        and not exists (
+            select 1 from user_set as profile
+            where profile.id = user_set.id and profile.name = 'user_name'
+            and profile.data != ''
+        )
+    """), [user_name])
+    row = curs.fetchone()
+    return row[0] if row else None
+
+
+def pw_encode_method(conn):
+    curs = conn.cursor()
+    curs.execute(db_change('select data from other where name = "encode"'))
+    row = curs.fetchone()
+    return row[0] if row and row[0] else 'sha3'
+
+
 def pw_encode(conn, data, db_data_encode = ''):
     curs = conn.cursor()
 
     if db_data_encode == '':
-        curs.execute(db_change('select data from other where name = "encode"'))
-        db_data = curs.fetchall()
-        db_data_encode = db_data[0][0] if db_data else 'sha3'
+        db_data_encode = pw_encode_method(conn)
 
     if db_data_encode == 'sha256':
         return hashlib.sha256(bytes(data, 'utf-8')).hexdigest()
@@ -1141,23 +1170,42 @@ def pw_encode(conn, data, db_data_encode = ''):
         else:
             return hashlib.sha3_512(bytes(data + db_data_salt, 'utf-8')).hexdigest()
 
-def pw_check(conn, data, data2, type_d = 'no', id_d = ''):
+def pw_set(conn, user_id, password):
+    """Keep the password hash and its algorithm in sync, including old accounts."""
     curs = conn.cursor()
+    encode_method = pw_encode_method(conn)
+    password_hash = pw_encode(conn, password, encode_method)
+    curs.execute(db_change("update user_set set data = ? where id = ? and name = 'pw'"), [password_hash, user_id])
+    curs.execute(db_change("select data from user_set where id = ? and name = 'encode'"), [user_id])
+    if curs.fetchone():
+        curs.execute(db_change("update user_set set data = ? where id = ? and name = 'encode'"), [encode_method, user_id])
+    else:
+        curs.execute(db_change("insert into user_set (id, name, data) values (?, 'encode', ?)"), [user_id, encode_method])
 
+
+def pw_check(conn, data, data2, type_d = 'no', id_d = ''):
+    load_set_data = pw_encode_method(conn)
+    set_data = load_set_data if type_d == 'no' else (type_d or 'sha3')
+    methods = [set_data]
+
+    # Older reset paths wrote the current hash but left the account's encode stale.
+    if load_set_data not in methods:
+        methods.append(load_set_data)
+
+    curs = conn.cursor()
     curs.execute(db_change('select data from other where name = "encode"'))
-    db_data = curs.fetchall()
-    load_set_data = db_data[0][0] if db_data and db_data[0][0] != '' else 'sha3'
-    
-    set_data = load_set_data
-    if type_d != 'no':
-        set_data = 'sha3' if type_d == '' else type_d
+    row = curs.fetchone()
+    # Before the empty-setting fix, pw_encode silently used salted SHA3-512 here.
+    if row and row[0] == '' and 'sha3-512-salt' not in methods:
+        methods.append('sha3-512-salt')
 
-    re_data = 1 if pw_encode(conn, data, set_data) == data2 else 0
-    if load_set_data != set_data and re_data == 1 and id_d != '':
-        curs.execute(db_change("update user_set set data = ? where id = ? and name = 'pw'"), [pw_encode(conn, data), id_d])
-        curs.execute(db_change("update user_set set data = ? where id = ? and name = 'encode'"), [load_set_data, id_d])
+    for method in methods:
+        if hmac.compare_digest(pw_encode(conn, data, method), data2):
+            if id_d != '' and (method != set_data or method != load_set_data or type_d == ''):
+                pw_set(conn, id_d, data)
+            return 1
 
-    return re_data
+    return 0
         
 # Func-skin
 def easy_minify(conn, data, tool = None):

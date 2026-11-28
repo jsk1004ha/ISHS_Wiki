@@ -32,7 +32,8 @@ async def login_login_2fa_email():
                 user_1 = user_1[0][0]
                 user_2 = curs.fetchall()[0][0]
 
-                pw_check_d = pw_check(conn, user_pw, user_1, user_2, user_id)
+                # A secondary password must never replace the primary password.
+                pw_check_d = pw_check(conn, user_pw, user_1, user_2)
                 if pw_check_d != 1:
                     return await re_error(conn, 10)
 

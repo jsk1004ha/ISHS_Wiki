@@ -48,7 +48,7 @@ async def user_setting_pw():
             if pw_check(conn, user_pw_now, db_user_pw, db_user_encode, ip) != 1:
                 return await re_error(conn, 10)
 
-            curs.execute(db_change("update user_set set data = ? where id = ? and name = 'pw'"), [pw_encode(conn, user_pw), ip])
+            pw_set(conn, ip, user_pw)
 
             return redirect(conn, '/user')
         else:

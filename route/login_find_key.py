@@ -16,10 +16,7 @@ async def login_find_key():
                 user_id = db_data[0][0]
             
             key = load_random_key(32)
-            curs.execute(db_change("update user_set set data = ? where name = 'pw' and id = ?"), [
-                pw_encode(conn, key), 
-                user_id
-            ])
+            pw_set(conn, user_id, key)
             
             curs.execute(db_change('select data from user_set where name = "2fa" and id = ?'), [user_id])
             if curs.fetchall():

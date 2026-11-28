@@ -125,13 +125,15 @@ elif what_i_do == '6':
     curs.execute(db_change("update other set data = ? where name = 'skin'"), [skin])
 elif what_i_do == '7':
     user_name = input('User name : ')
-    user_pw = input('User password : ')
+    user_id = get_login_user_id(conn, user_name)
+    if user_id is None:
+        raise ValueError('User not found: ' + user_name)
 
-    hashed = pw_encode(conn, user_pw)
-    curs.execute(db_change("update user_set set data = ? where id = ? and name = 'pw'"), [
-        hashed,
-        user_name
-    ])
+    from getpass import getpass
+    user_pw = getpass('User password : ')
+    if not user_pw:
+        raise ValueError('Password must not be empty')
+    pw_set(conn, user_id, user_pw)
 elif what_i_do == '8':
     new_ver = input('Insert version (0000000) : ')
 

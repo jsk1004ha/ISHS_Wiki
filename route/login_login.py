@@ -1,6 +1,5 @@
 from .tool.func import *
 import hashlib
-import hmac
 
 async def login_login():
     with get_db_connect() as conn:
@@ -22,62 +21,44 @@ async def login_login():
             user_pw = flask.request.form.get('pw', '')
             auto_login = flask.request.form.get('auto_login', '')
 
-            # user_name으로 student_id 찾기
-            curs.execute(db_change("select id from user_set where name = 'user_name' and data = ?"), [user_name])
-            row = curs.fetchone()
-            if not row:
+            user_id = get_login_user_id(conn, user_name)
+            if user_id is None:
                 return await re_error(conn, 2)   # 계정이 존재하지 않습니다
 
-            student_id = row[0]  # 내부적으로는 학번을 user_id로 씀
-
-            # 학번으로 pw 조회
-            curs.execute(db_change("select data from user_set where id = ? and name = 'pw'"), [student_id])
+            curs.execute(db_change("select data from user_set where id = ? and name = 'pw'"), [user_id])
             db_data = curs.fetchall()
             if not db_data:
                 return await re_error(conn, 2)   # 계정이 존재하지 않습니다
             else:
                 db_user_pw = db_data[0][0]
 
-                
-            curs.execute(db_change("select data from user_set where id = ? and name = 'encode'"), [student_id])
+            curs.execute(db_change("select data from user_set where id = ? and name = 'encode'"), [user_id])
             db_data = curs.fetchall()
-            if not db_data:
-                return await re_error(conn, 2)
-            else:
-                db_user_encode = db_data[0][0]
+            db_user_encode = db_data[0][0] if db_data else ''
 
-            if pw_check(conn, user_pw, db_user_pw, db_user_encode, student_id) != 1:
-                return await re_error(conn, 10)
-            
-            curs.execute(db_change("select data from user_set where id = ? and name = 'student_id'"), [student_id])
-            student_id_data = curs.fetchall()
-            if not student_id_data or not student_id_data[0][0]:
-                flask.session['pending_riro_verification_for_user'] = student_id
-                return redirect(conn, '/riro_login')
-
-            if pw_check(conn, user_pw, db_user_pw, db_user_encode, student_id) != 1:
+            if pw_check(conn, user_pw, db_user_pw, db_user_encode, user_id) != 1:
                 return await re_error(conn, 10)
 
             # Owner 계정은 학생 인증 검사에서 제외
-            if (await acl_check(tool = 'owner_auth', ip = student_id)) != 0:
-                curs.execute(db_change("select data from user_set where id = ? and name = 'student_id'"), [student_id])
-                if not curs.fetchall():
-                    # 학생 정보가 연동되지 않은 경우, 인증 페이지로 이동
-                    flask.session['pending_riro_verification_for_user'] = student_id
+            if (await acl_check(tool = 'owner_auth', ip = user_id)) != 0:
+                curs.execute(db_change("select data from user_set where id = ? and name = 'student_id'"), [user_id])
+                student_id_data = curs.fetchone()
+                if not student_id_data or not student_id_data[0]:
+                    flask.session['pending_riro_verification_for_user'] = user_id
                     return redirect(conn, '/riro_login')
 
-            curs.execute(db_change('select data from user_set where name = "2fa" and id = ?'), [student_id])
+            curs.execute(db_change('select data from user_set where name = "2fa" and id = ?'), [user_id])
             fa_data = curs.fetchall()
             if fa_data and fa_data[0][0] != '':
-                flask.session['login_id'] = student_id
+                flask.session['login_id'] = user_id
                 flask.session['user_name'] = user_name   # 추가 저장하면 편리
 
                 return redirect(conn, '/login/2fa')
             else:
-                flask.session['id'] = student_id
+                flask.session['id'] = user_id
                 flask.session['user_name'] = user_name   # 아이디 세션도 같이 저장
 
-                ua_plus(conn, student_id, ip, user_agent, get_time())
+                ua_plus(conn, user_id, ip, user_agent, get_time())
 
                 resp = flask.make_response(redirect(conn, '/user'))
                 if auto_login:
@@ -85,10 +66,10 @@ async def login_login():
                     hashed_token = hashlib.sha256(token.encode('utf-8')).hexdigest()
                     expires = datetime.datetime.now() + datetime.timedelta(days=30)
                     
-                    curs.execute(db_change("DELETE FROM login_token WHERE user_id = ? AND expires < ?"), [student_id, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
-                    curs.execute(db_change("INSERT INTO login_token (user_id, token, expires) VALUES (?, ?, ?)"), [student_id, hashed_token, expires.strftime("%Y-%m-%d %H:%M:%S")])
+                    curs.execute(db_change("DELETE FROM login_token WHERE user_id = ? AND expires < ?"), [user_id, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
+                    curs.execute(db_change("INSERT INTO login_token (user_id, token, expires) VALUES (?, ?, ?)"), [user_id, hashed_token, expires.strftime("%Y-%m-%d %H:%M:%S")])
 
-                    resp.set_cookie('auto_login', f'{student_id}:{token}', expires=expires, httponly=True, samesite='Lax')
+                    resp.set_cookie('auto_login', f'{user_id}:{token}', expires=expires, httponly=True, samesite='Lax')
 
                 return resp
 

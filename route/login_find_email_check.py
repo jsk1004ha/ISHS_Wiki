@@ -17,7 +17,7 @@ async def login_find_email_check(tool):
                 user_id = flask.session['c_id']
                 user_pw = flask.session['c_key']
             
-                curs.execute(db_change("update user_set set data = ? where name = 'pw' and id = ?"), [pw_encode(conn, user_pw), user_id])
+                pw_set(conn, user_id, user_pw)
                 
                 curs.execute(db_change('select data from user_set where name = "2fa" and id = ?'), [user_id])
                 if curs.fetchall():

@@ -25,6 +25,14 @@ python -m unittest discover -s tests -t . -p "test_*.py" -v
 uv run --no-project --python 3.12 --with-requirements requirements-test.txt python -m unittest tests.test_editor_form tests.test_form_limits -v
 ```
 
+로그인·비밀번호 재설정 회귀 테스트는 다음 명령으로 실행합니다.
+
+```sh
+uv run --no-project --with-requirements requirements-test.txt python -m unittest tests.test_login -v
+```
+
+로그인 테스트는 임시 SQLite DB에서 실제 로그인·재설정 핸들러를 실행합니다. 과거 해시의 이전, 해시와 알고리즘 표시 불일치, 빈 암호화 설정, 프로필 없는 소유자, 학생 인증, 2단계 인증, 자동 로그인 토큰, 비상 복구 도구를 검증합니다. Go 권한 서버·CAPTCHA·이메일 전송은 모킹하며 운영 DB와 실제 관리자 계정에는 접근하지 않습니다.
+
 `python -m unittest tests.test_editor_form`처럼 패키지 이름으로 개별 실행하거나, `python -m unittest discover -s tests -p "test_*.py"`로 실행해도 됩니다. 별도의 `PYTHONPATH` 설정은 필요하지 않습니다.
 
 ## 테스트 격리 및 검증 범위
